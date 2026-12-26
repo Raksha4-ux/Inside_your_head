@@ -1,0 +1,11 @@
+{
+  "name": "inside-your-head",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "node scripts/dev.js"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}
