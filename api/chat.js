@@ -8,7 +8,7 @@ const MODELS = [
   process.env.GEMINI_MODEL,
   'gemini-3.5-flash-lite',
   'gemini-flash-latest',
-].filter(Boolean);
+].filter(Boolean).slice(0, 2); // two tries fit inside the 60s limit
 
 // 404 = model retired, 429 = quota for that model, 5xx = Google overloaded
 const shouldTryNext = status => status === 404 || status === 429 || status >= 500;
@@ -23,10 +23,17 @@ module.exports = async function handler(req, res) {
     return res.status(400).json({ error: 'No prompt provided' });
   }
 
-  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  // Drop spaces, line breaks and quotes that sneak in when pasting
+  const apiKey = (process.env.GEMINI_API_KEY || '').replace(/[\s"'\u200B-\u200D\uFEFF]/g, '');
   if (!apiKey) {
     return res.status(500).json({
       error: 'GEMINI_API_KEY is not set on the server. Add it, then redeploy.',
+    });
+  }
+
+  if (!/^[A-Za-z0-9._-]+$/.test(apiKey)) {
+    return res.status(500).json({
+      error: 'GEMINI_API_KEY contains characters that are not part of a key (it may be the hidden dots). Copy it again with the copy button in AI Studio, then redeploy.',
     });
   }
 
@@ -47,7 +54,7 @@ module.exports = async function handler(req, res) {
               maxOutputTokens: 8192, // newer models also spend this on "thinking"
             },
           }),
-          signal: AbortSignal.timeout(18000),
+          signal: AbortSignal.timeout(25000),
         }
       );
 
@@ -75,7 +82,9 @@ module.exports = async function handler(req, res) {
       console.error(`Gemini empty answer (${model}):`, reason);
     } catch (err) {
       lastStatus = 502;
-      lastError = 'Could not reach Gemini.';
+      lastError = err.name === 'TimeoutError'
+        ? 'Gemini took too long to answer. Try again in a minute.'
+        : `Could not reach Gemini (${err.cause?.code || err.name}).`;
       console.error(`Gemini request failed (${model}):`, err);
     }
   }
